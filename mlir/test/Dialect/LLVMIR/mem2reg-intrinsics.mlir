@@ -463,3 +463,62 @@ llvm.func @basic_memcpy_inline(%source: !llvm.ptr) -> i32 {
   // CHECK: llvm.return %[[LOADED]] : i32
   llvm.return %2 : i32
 }
+
+// -----
+
+// Accesses through a no-op GEP are not recognized as accesses to the slot, so
+// the slot must not be promoted.
+
+// CHECK-LABEL: llvm.func @ignore_memcpy_to_gep
+// CHECK-SAME: (%[[SOURCE:.*]]: !llvm.ptr)
+llvm.func @ignore_memcpy_to_gep(%source: !llvm.ptr) -> i32 {
+  %0 = llvm.mlir.constant(1 : i32) : i32
+  %memcpy_len = llvm.mlir.constant(4 : i32) : i32
+  // CHECK: %[[ALLOCA:.*]] = llvm.alloca
+  %1 = llvm.alloca %0 x i32 : (i32) -> !llvm.ptr
+  // CHECK: %[[GEP:.*]] = llvm.getelementptr %[[ALLOCA]][0]
+  %2 = llvm.getelementptr %1[0] : (!llvm.ptr) -> !llvm.ptr, i32
+  // CHECK: "llvm.intr.memcpy"(%[[GEP]], %[[SOURCE]]
+  "llvm.intr.memcpy"(%2, %source, %memcpy_len) <{isVolatile = false}> : (!llvm.ptr, !llvm.ptr, i32) -> ()
+  // CHECK: %[[RES:.*]] = llvm.load %[[ALLOCA]]
+  %res = llvm.load %1 : !llvm.ptr -> i32
+  // CHECK: llvm.return %[[RES]] : i32
+  llvm.return %res : i32
+}
+
+// -----
+
+// CHECK-LABEL: llvm.func @ignore_memcpy_from_gep
+// CHECK-SAME: (%[[DESTINATION:.*]]: !llvm.ptr, %[[DATA:.*]]: i32)
+llvm.func @ignore_memcpy_from_gep(%destination: !llvm.ptr, %data: i32) {
+  %0 = llvm.mlir.constant(1 : i32) : i32
+  %memcpy_len = llvm.mlir.constant(4 : i32) : i32
+  // CHECK: %[[ALLOCA:.*]] = llvm.alloca
+  %1 = llvm.alloca %0 x i32 : (i32) -> !llvm.ptr
+  // CHECK: llvm.store %[[DATA]], %[[ALLOCA]]
+  llvm.store %data, %1 : i32, !llvm.ptr
+  // CHECK: %[[GEP:.*]] = llvm.getelementptr %[[ALLOCA]][0]
+  %2 = llvm.getelementptr %1[0] : (!llvm.ptr) -> !llvm.ptr, i32
+  // CHECK: "llvm.intr.memcpy"(%[[DESTINATION]], %[[GEP]]
+  "llvm.intr.memcpy"(%destination, %2, %memcpy_len) <{isVolatile = false}> : (!llvm.ptr, !llvm.ptr, i32) -> ()
+  llvm.return
+}
+
+// -----
+
+// CHECK-LABEL: llvm.func @ignore_memset_to_gep
+// CHECK-SAME: (%[[MEMSET_VALUE:.*]]: i8)
+llvm.func @ignore_memset_to_gep(%memset_value: i8) -> i32 {
+  %0 = llvm.mlir.constant(1 : i32) : i32
+  %memset_len = llvm.mlir.constant(4 : i32) : i32
+  // CHECK: %[[ALLOCA:.*]] = llvm.alloca
+  %1 = llvm.alloca %0 x i32 : (i32) -> !llvm.ptr
+  // CHECK: %[[GEP:.*]] = llvm.getelementptr %[[ALLOCA]][0]
+  %2 = llvm.getelementptr %1[0] : (!llvm.ptr) -> !llvm.ptr, i32
+  // CHECK: "llvm.intr.memset"(%[[GEP]], %[[MEMSET_VALUE]]
+  "llvm.intr.memset"(%2, %memset_value, %memset_len) <{isVolatile = false}> : (!llvm.ptr, i8, i32) -> ()
+  // CHECK: %[[RES:.*]] = llvm.load %[[ALLOCA]]
+  %res = llvm.load %1 : !llvm.ptr -> i32
+  // CHECK: llvm.return %[[RES]] : i32
+  llvm.return %res : i32
+}

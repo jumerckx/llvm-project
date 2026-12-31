@@ -240,12 +240,24 @@ static Value memsetGetStored(MemsetIntr op, const MemorySlot &slot,
           "getStored should not be called on memset to unsupported type");
 }
 
+/// Returns whether the only blocking use is a use of the slot pointer itself.
+/// Uses of a pointer derived from it, such as the result of a no-op GEP, are
+/// not recognized as accesses to the slot by `loadsFrom` and `storesTo`.
+static bool
+isOnlyBlockedBySlotPtr(const MemorySlot &slot,
+                       const SmallPtrSetImpl<OpOperand *> &blockingUses) {
+  return blockingUses.size() == 1 && (*blockingUses.begin())->get() == slot.ptr;
+}
+
 template <class MemsetIntr>
 static bool
 memsetCanUsesBeRemoved(MemsetIntr op, const MemorySlot &slot,
                        const SmallPtrSetImpl<OpOperand *> &blockingUses,
                        SmallVectorImpl<OpOperand *> &newBlockingUses,
                        const DataLayout &dataLayout) {
+  if (!isOnlyBlockedBySlotPtr(slot, blockingUses))
+    return false;
+
   bool canConvertType =
       TypeSwitch<Type, bool>(slot.valueType)
           .Case<IntegerType, FloatType>([](auto type) {
@@ -421,6 +433,9 @@ memcpyCanUsesBeRemoved(MemcpyLike op, const MemorySlot &slot,
                        const SmallPtrSetImpl<OpOperand *> &blockingUses,
                        SmallVectorImpl<OpOperand *> &newBlockingUses,
                        const DataLayout &dataLayout) {
+  if (!isOnlyBlockedBySlotPtr(slot, blockingUses))
+    return false;
+
   // If source and destination are the same, memcpy behavior is undefined and
   // memmove is a no-op. Because there is no memory change happening here,
   // simplifying such operations is left to canonicalization.
